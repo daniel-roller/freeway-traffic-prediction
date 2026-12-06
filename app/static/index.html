@@ -121,6 +121,8 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll("main section").forEach(s => s.hidden = s.id !== b.dataset.tab);
 });
+// 網址加 #forecast / #model 可直接開啟該分頁（截圖與分享連結用）
+if (location.hash) document.querySelector(`nav button[data-tab="${location.hash.slice(1)}"]`)?.click();
 
 async function loadProfile() {
   const seg = $("#segA").value, p = await get("/api/profile?segment=" + encodeURIComponent(seg));
