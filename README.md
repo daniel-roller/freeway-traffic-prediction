@@ -20,6 +20,7 @@ freeway-traffic-prediction/
 │  ├─ features.py           特徵工程（train / eval / app 共用）
 │  ├─ train_models.py       6. 訓練與評估（基準、Ridge、LightGBM）
 │  ├─ eval_2026.py          7. 用 2026-11 做跨年度驗證
+│  ├─ experiments.py        計畫 B：五個加強實驗（模型比較、學習曲線、交叉驗證…）
 │  ├─ init_db.py            8. 建立 SQLite 資料庫給網頁使用
 │  └─ common.py             共用設定（欄位名稱、讀檔函式）
 ├─ app/
@@ -36,6 +37,32 @@ freeway-traffic-prediction/
 
 ```
 01F0532N-01F0511N 01F0511N-01F0492N 01F0492N-01F0467N 01F0467N-01F0413N 01F0413N-01F0376N 01F0376N-01F0340N 01F0340N-01F0293N 01F0293N-01F0256N
+```
+
+## 資料放在哪裡（雲端直接就能跑完整訓練）
+
+| 資料 | 位置 | 進 Git？ |
+|---|---|---|
+| 原始每日檔（約 5.8 GB） | `data/raw/` | 否，用 `download_tdcs.py` 重新下載 |
+| **清理後資料（8 路段 × 5 分鐘，約 18 MB）** | `data/processed/segments_5min.csv`（2025-10~12）、`data/processed_2026/segments_5min.csv`（2026-11） | **是** |
+
+所以 clone 之後**不用下載原始資料**，直接從 `train_models.py` 或 `experiments.py` 開始即可。
+
+## 計畫 B：加強實驗（`src/experiments.py`）
+
+回答「結果站不站得住」的五個實驗，輸出到 `outputs/experiments/`：
+
+1. **compare**：8 種方法比較（基準 2 種、Ridge、決策樹、隨機森林、SVM、XGBoost、LightGBM），用驗證期挑模型、測試期報告
+2. **learning**：學習曲線（訓練 2 週 / 1 個月 / 2 個月），看資料夠不夠
+3. **cv**：滾動式時間序列交叉驗證（3 折），看結果是不是運氣好
+4. **horizon**：預測 15 / 30 / 60 分鐘，誤差如何變化
+5. **ablation**：消融實驗，拿掉一類特徵看誤差增加多少
+
+指標：MAE、RMSE、R²、WAPE、Bias，車速另外算「塞車預警」（低於 60 km/h）的 Precision / Recall / F1。
+
+```bash
+python src/experiments.py --segments $SEG                      # 全跑，約 20 分鐘
+python src/experiments.py --segments $SEG --only compare ablation   # 只跑部分
 ```
 
 ## 環境建立（Ubuntu / WSL / 雲端 Linux，只做一次）

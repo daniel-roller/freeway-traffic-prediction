@@ -1,5 +1,8 @@
 # 原始資料很大（約 5.8 GB），不放進 Git；用 src/download_tdcs.py 重新下載即可
-data/
+# 但「清理後」的資料很小（約 18 MB），放進 Git，雲端 clone 後就能直接訓練
+data/*
+!data/processed/
+!data/processed_2026/
 
 # 虛擬環境（每台電腦自己建立）
 .venv/
