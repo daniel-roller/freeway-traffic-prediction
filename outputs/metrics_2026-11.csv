@@ -1,0 +1,17 @@
+target,model,scope,MAE,RMSE,n
+speed,baseline_persistence,all,5.039,10.111,52990
+speed,baseline_persistence,weekday_peak,10.579,16.655,6143
+speed,baseline_last_week,all,5.719,11.897,52990
+speed,baseline_last_week,weekday_peak,8.971,15.139,6143
+speed,ridge,all,4.84,8.309,52990
+speed,ridge,weekday_peak,8.932,12.58,6143
+speed,lightgbm,all,3.529,6.673,52990
+speed,lightgbm,weekday_peak,6.373,9.628,6143
+traffic,baseline_persistence,all,29.286,42.843,52990
+traffic,baseline_persistence,weekday_peak,34.752,48.267,6143
+traffic,baseline_last_week,all,22.47,31.941,52990
+traffic,baseline_last_week,weekday_peak,28.146,40.313,6143
+traffic,ridge,all,22.083,32.358,52990
+traffic,ridge,weekday_peak,27.927,39.091,6143
+traffic,lightgbm,all,16.781,23.689,52990
+traffic,lightgbm,weekday_peak,22.22,30.976,6143

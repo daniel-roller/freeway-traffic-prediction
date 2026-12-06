@@ -1,0 +1,28 @@
+# 原始資料很大（約 5.8 GB），不放進 Git；用 src/download_tdcs.py 重新下載即可
+data/
+
+# 虛擬環境（每台電腦自己建立）
+.venv/
+venv/
+*-venv/
+
+# Python 自動產生的快取
+__pycache__/
+*.pyc
+
+# 執行時產生、可重新產生的檔案
+*.tmp
+*.log
+*.zip
+*.tar.gz
+models/*.joblib
+outputs/predictions_test.csv
+
+# 不小心產生的暫存輸出檔（指令裡把 2> 打成 > 2）
+/2
+
+# 編輯器與系統檔
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

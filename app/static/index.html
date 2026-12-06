@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>國道1號北上 車流量與車速分析預測系統</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1f2933; --sub:#667085; --line:#e4e7ec; --blue:#2563eb; --orange:#ea580c; --grey:#98a2b3; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 24px; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; color:var(--sub); font-size:13px; }
+  nav { display:flex; gap:4px; padding:0 24px; background:#fff; border-bottom:1px solid var(--line); }
+  nav button { border:0; background:none; padding:12px 16px; font-size:15px; cursor:pointer; color:var(--sub); border-bottom:3px solid transparent; }
+  nav button.active { color:var(--blue); border-color:var(--blue); font-weight:600; }
+  main { max-width:1100px; margin:0 auto; padding:20px 24px 60px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .card h2 { margin:0 0 4px; font-size:16px; }
+  .card .hint { margin:0 0 12px; color:var(--sub); font-size:13px; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  label { font-size:13px; color:var(--sub); }
+  select, input[type=date] { padding:6px 8px; border:1px solid var(--line); border-radius:6px; font-size:14px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:800px){ .grid2 { grid-template-columns:1fr; } }
+  .chart-box { position:relative; height:280px; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  .heat td { text-align:center; padding:4px 2px; font-size:11px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; }
+  .b-test { background:#dcfce7; color:#166534; } .b-valid { background:#fef9c3; color:#854d0e; } .b-train { background:#fee2e2; color:#991b1b; }
+  .stat { display:flex; gap:24px; flex-wrap:wrap; margin-bottom:8px; }
+  .stat div b { font-size:20px; display:block; }
+  .stat div span { font-size:12px; color:var(--sub); }
+  .note { font-size:12px; color:var(--sub); }
+</style>
+</head>
+<body>
+<header>
+  <h1>國道1號北上　車流量與車速分析預測系統</h1>
+  <p>資料來源：交通部高速公路局 交通資料庫（TDCS）M05A 區間車速。分析範圍：2025/10/1～12/31，北上 8 個相連路段（里程 53.2K → 25.6K）。預測目標：30 分鐘後的車速與車流量。</p>
+</header>
+<nav>
+  <button class="active" data-tab="analysis">資料分析</button>
+  <button data-tab="forecast">預測展示</button>
+  <button data-tab="model">模型評估</button>
+</nav>
+<main>
+  <!-- 分析頁 -->
+  <section id="analysis">
+    <div class="card">
+      <div class="row"><label>路段 <select id="segA"></select></label></div>
+      <div class="grid2">
+        <div><h2>一天的車速變化</h2><p class="hint">平日與週末的平均車速（每 15 分鐘）</p><div class="chart-box"><canvas id="cProfSpeed"></canvas></div></div>
+        <div><h2>一天的車流變化</h2><p class="hint">每 5 分鐘通過的平均車輛數</p><div class="chart-box"><canvas id="cProfTraffic"></canvas></div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>星期 × 小時 平均車速熱圖</h2>
+      <p class="hint">顏色越紅代表越慢（越塞）。</p>
+      <div id="heat"></div>
+    </div>
+    <div class="card">
+      <h2>各路段比較</h2>
+      <p class="hint">依行車方向排列（由上游到下游）。車速為流量加權平均。</p>
+      <div class="chart-box"><canvas id="cSeg"></canvas></div>
+    </div>
+  </section>
+
+  <!-- 預測頁 -->
+  <section id="forecast" hidden>
+    <div class="card">
+      <h2>30 分鐘前預測 vs 實際</h2>
+      <p class="hint">選擇路段與日期。曲線上每一個時間點，都是「30 分鐘前」用當時已知的資料，由 LightGBM 模型即時算出的預測。</p>
+      <div class="row">
+        <label>路段 <select id="segF"></select></label>
+        <label>日期 <input type="date" id="dateF"></label>
+        <span id="splitBadge"></span>
+      </div>
+      <div id="forecastStat" class="stat"></div>
+      <div class="grid2">
+        <div><h2>車速 (km/h)</h2><div class="chart-box"><canvas id="cFSpeed"></canvas></div></div>
+        <div><h2>車流量（輛 / 5 分鐘）</h2><div class="chart-box"><canvas id="cFTraffic"></canvas></div></div>
+      </div>
+      <p class="note">綠色標籤＝模型沒看過的測試期（成績可信）；黃色＝驗證期；紅色＝訓練期，模型看過答案，誤差會偏樂觀，僅供展示。</p>
+    </div>
+  </section>
+
+  <!-- 評估頁 -->
+  <section id="model" hidden>
+    <div class="card">
+      <h2>模型評估（測試期 2025/12/15～12/31，模型從未看過）</h2>
+      <p class="hint">MAE＝平均絕對誤差，越小越好；平日尖峰指平日 7～8 點、17～18 點（以預測目標時刻計）。</p>
+      <div id="metricsTable"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const NAMES = { baseline_persistence:"基準：沿用現況", baseline_last_week:"基準：上週同時段", ridge:"線性迴歸 (Ridge)", lightgbm:"LightGBM" };
+const charts = {};
+const get = u => fetch(u).then(r => r.json());
+const shortSeg = s => s.replace(/01F0?/g, "").replace("->", " → ");
+
+function draw(id, cfg) {
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart($("#" + id), cfg);
+}
+const lineOpts = (ytitle) => ({
+  responsive:true, maintainAspectRatio:false, animation:false, spanGaps:false,
+  interaction:{ mode:"index", intersect:false },
+  plugins:{ legend:{ position:"bottom" } },
+  scales:{ y:{ title:{ display:true, text:ytitle } }, x:{ ticks:{ maxTicksLimit:12 } } },
+  elements:{ point:{ radius:0 }, line:{ borderWidth:2 } }
+});
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll("main section").forEach(s => s.hidden = s.id !== b.dataset.tab);
+});
+
+async function loadProfile() {
+  const seg = $("#segA").value, p = await get("/api/profile?segment=" + encodeURIComponent(seg));
+  const labels = p.weekday.hour.map(h => String(Math.floor(h)).padStart(2,"0") + ":" + String(Math.round((h%1)*60)).padStart(2,"0"));
+  for (const [key, id, unit] of [["speed","cProfSpeed","km/h"],["traffic","cProfTraffic","輛 / 5 分鐘"]]) {
+    draw(id, { type:"line", data:{ labels, datasets:[
+      { label:"平日", data:p.weekday[key], borderColor:"#2563eb" },
+      { label:"週末", data:p.weekend[key], borderColor:"#ea580c" } ] }, options:lineOpts(unit) });
+  }
+  const h = await get("/api/heatmap?segment=" + encodeURIComponent(seg));
+  const days = ["一","二","三","四","五","六","日"];
+  const vals = h.z.flat().filter(v => v !== null), lo = Math.min(...vals), hi = Math.max(...vals);
+  let html = '<table class="heat"><tr><th></th>' + [...Array(24).keys()].map(i => `<th>${i}</th>`).join("") + "</tr>";
+  h.z.forEach((row, d) => {
+    html += `<tr><th>週${days[d]}</th>` + row.map(v => {
+      if (v === null) return "<td></td>";
+      const t = (v - lo) / (hi - lo), hue = 120 * t;  // 慢=紅(0) 快=綠(120)
+      return `<td style="background:hsl(${hue},70%,60%)">${Math.round(v)}</td>`;
+    }).join("") + "</tr>";
+  });
+  $("#heat").innerHTML = html + "</table>";
+}
+
+async function loadSegments() {
+  const s = await get("/api/segment_summary");
+  draw("cSeg", { type:"bar", data:{ labels:s.map(r => shortSeg(r.segment)), datasets:[
+    { label:"平均車速 (km/h)", data:s.map(r => +r.speed.toFixed(1)), backgroundColor:"#2563eb", yAxisID:"y" },
+    { label:"平均車流 (輛/5分鐘)", data:s.map(r => +r.traffic.toFixed(1)), backgroundColor:"#ea580c", yAxisID:"y1" } ] },
+    options:{ responsive:true, maintainAspectRatio:false, animation:false, plugins:{ legend:{ position:"bottom" } },
+      scales:{ y:{ position:"left", title:{display:true,text:"km/h"} }, y1:{ position:"right", grid:{drawOnChartArea:false}, title:{display:true,text:"輛 / 5 分鐘"} } } } });
+}
+
+async function loadForecast() {
+  const seg = $("#segF").value, date = $("#dateF").value;
+  if (!seg || !date) return;
+  const r = await fetch(`/api/forecast?segment=${encodeURIComponent(seg)}&date=${date}`);
+  if (!r.ok) { $("#forecastStat").innerHTML = "<span class='note'>這一天沒有可用的預測資料（資料最前面一週沒有「上週同時段」特徵，仍可預測，但日期需在資料範圍內）。</span>"; return; }
+  const f = await r.json();
+  const names = { train:["訓練期（模型看過答案）","b-train"], valid:["驗證期","b-valid"], test:["測試期（模型沒看過）","b-test"] };
+  $("#splitBadge").innerHTML = `<span class="badge ${names[f.split][1]}">${names[f.split][0]}</span>`;
+  const fmt = v => v === null ? "—" : v.toFixed(2);
+  $("#forecastStat").innerHTML =
+    `<div><b>${fmt(f.speed.mae_model)} km/h</b><span>車速平均誤差（LightGBM）</span></div>` +
+    `<div><b>${fmt(f.speed.mae_persistence)} km/h</b><span>車速平均誤差（基準：沿用現況）</span></div>` +
+    `<div><b>${fmt(f.traffic.mae_model)} 輛</b><span>車流平均誤差（LightGBM）</span></div>` +
+    `<div><b>${fmt(f.traffic.mae_persistence)} 輛</b><span>車流平均誤差（基準：沿用現況）</span></div>`;
+  for (const [key, id, unit] of [["speed","cFSpeed","km/h"],["traffic","cFTraffic","輛 / 5 分鐘"]]) {
+    draw(id, { type:"line", data:{ labels:f.target_time, datasets:[
+      { label:"實際", data:f[key].actual, borderColor:"#1f2933", borderWidth:2 },
+      { label:"LightGBM 預測", data:f[key].model, borderColor:"#2563eb" },
+      { label:"基準：沿用現況", data:f[key].persistence, borderColor:"#98a2b3", borderDash:[4,3] } ] }, options:lineOpts(unit) });
+  }
+}
+
+async function loadMetrics() {
+  const m = await get("/api/metrics");
+  const order = ["baseline_persistence","baseline_last_week","ridge","lightgbm"];
+  let html = "<table><tr><th>預測目標</th><th>時段</th>" + order.map(o => `<th>${NAMES[o]}<br>MAE</th><th>RMSE</th>`).join("") + "</tr>";
+  for (const target of ["speed","traffic"]) for (const scope of ["all","weekday_peak"]) {
+    const row = o => m.find(x => x.target === target && x.scope === scope && x.model === o);
+    const best = Math.min(...order.map(o => row(o).MAE));
+    html += `<tr><td>${target==="speed"?"車速 (km/h)":"車流 (輛/5分鐘)"}</td><td>${scope==="all"?"全時段":"平日尖峰"}</td>` +
+      order.map(o => { const r = row(o); return `<td style="${r.MAE===best?"font-weight:700;background:#dcfce7":""}">${r.MAE.toFixed(2)}</td><td>${r.RMSE.toFixed(2)}</td>`; }).join("") + "</tr>";
+  }
+  $("#metricsTable").innerHTML = html + "</table><p class='note'>綠底＝該列最佳。測試樣本數：" + m[0].n + " 筆（車速／車流各一套模型，各 8 個路段）。</p>";
+}
+
+(async function init() {
+  const [segs, info] = await Promise.all([get("/api/segments"), get("/api/info")]);
+  const optsAll = '<option value="all">全部路段（平均）</option>' + segs.map(s => `<option value="${s.segment}">${shortSeg(s.segment)}（${s.mile_from}K→${s.mile_to}K）</option>`).join("");
+  $("#segA").innerHTML = optsAll;
+  $("#segF").innerHTML = segs.map(s => `<option value="${s.segment}">${shortSeg(s.segment)}（${s.mile_from}K→${s.mile_to}K）</option>`).join("");
+  $("#dateF").min = info.min_date; $("#dateF").max = info.max_date; $("#dateF").value = info.test_start;
+  $("#segA").onchange = loadProfile;
+  $("#segF").onchange = $("#dateF").onchange = loadForecast;
+  await Promise.all([loadProfile(), loadSegments(), loadForecast(), loadMetrics()]);
+})();
+</script>
+</body>
+</html>
