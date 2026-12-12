@@ -64,8 +64,11 @@ freeway-traffic-prediction/
 回答「結果站不站得住」的五個實驗，輸出到 `outputs/experiments/`：
 
 1. **compare**：8 種方法比較（基準 2 種、Ridge、決策樹、隨機森林、SVM、XGBoost、LightGBM），用驗證期挑模型、測試期報告
-2. **learning**：學習曲線（訓練 2 週 / 1 個月 / 2 個月），看資料夠不夠
-3. **cv**：滾動式時間序列交叉驗證（3 折），看結果是不是運氣好
+2. **learning**：學習曲線（訓練 2 週 / 1、2、3、6、11 個月），看資料夠不夠
+3. **cv**：滾動式時間序列交叉驗證（4 折，測試期分別在 4 月、7 月、10 月、12 月），看結果是不是運氣好
+
+時間切分（2025 全年）：訓練 2025-01-01 ~ 11-30、驗證 12-01 ~ 12-14、測試 12-15 ~ 12-31。
+只有部分資料時可用 `--data-start 2025-10-01` 等參數覆寫。
 4. **horizon**：預測 15 / 30 / 60 分鐘，誤差如何變化
 5. **ablation**：消融實驗，拿掉一類特徵看誤差增加多少
 
@@ -109,17 +112,17 @@ python app/app.py            # 瀏覽器開 http://localhost:5000
 ```bash
 SEG="01F0532N-01F0511N 01F0511N-01F0492N 01F0492N-01F0467N 01F0467N-01F0413N 01F0413N-01F0376N 01F0376N-01F0340N 01F0340N-01F0293N 01F0293N-01F0256N"
 
-# 1. 下載：2025-10~12 訓練用、2026-11 驗證用（中斷後重跑同一行會續傳）
-python src/download_tdcs.py --start 2025-10-01 --end 2025-12-31
+# 1. 下載：2025 全年訓練用、2026-11 驗證用（中斷後重跑同一行會續傳）
+python src/download_tdcs.py --start 2025-01-01 --end 2025-12-31 --datasets M05A
 python src/download_tdcs.py --start 2026-11-01 --end 2026-11-30
 
 # 2. 清理
-python src/clean_data.py --start 2025-10-01 --end 2025-12-31 --segments $SEG
+python src/clean_data.py --start 2025-01-01 --end 2025-12-31 --segments $SEG
 python src/clean_data.py --start 2026-11-01 --end 2026-11-30 --segments $SEG --out data/processed_2026
 
 # 3. 分析、訓練、驗證
 python src/eda_plots.py
-python src/train_models.py --segments $SEG     # 訓練 ~11/30、驗證 ~12/14、測試 12/15~12/31
+python src/train_models.py --segments $SEG     # 訓練 1/1~11/30、驗證 ~12/14、測試 12/15~12/31
 python src/eval_2026.py --segments $SEG
 
 # 4. 建資料庫、開網頁

@@ -2,6 +2,7 @@
 train_models.py -- stage 4: train and evaluate forecasting models (30 min ahead speed and traffic).
 
 Time-based split (never shuffle): train / valid / test.
+Defaults (2025 full year): train = data start ~ 2025-11-30, valid = 12-01 ~ 12-14, test = 12-15 ~ 12-31.
 Compared: baseline persistence, baseline same-time-last-week, Ridge, LightGBM.
 Metrics: MAE, RMSE, overall and weekday peak hours (7-8, 17-18 target hour).
 Outputs: outputs/metrics.csv, outputs/predictions_test.csv, outputs/figures/5_*.png 6_*.png, models/*.joblib
