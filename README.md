@@ -39,7 +39,7 @@ freeway-traffic-prediction/
 │  └─ static/index.html     前端網頁（Chart.js）
 ├─ outputs/                 評估指標與圖表（有放進 Git，方便手機查看）
 ├─ models/                  訓練好的模型（*.joblib 不進 Git，重跑 train 會產生）
-└─ data/                    原始與清理後資料（約 5.8 GB，不進 Git，用程式重新下載）
+└─ data/                    原始與清理後資料（約 11 GB，不進 Git，用程式重新下載）
 ```
 
 ## 研究路段（國道 1 號北向，由上游到下游）
@@ -54,8 +54,8 @@ freeway-traffic-prediction/
 
 | 資料 | 位置 | 進 Git？ |
 |---|---|---|
-| 原始每日檔（約 5.8 GB） | `data/raw/` | 否，用 `download_tdcs.py` 重新下載 |
-| **清理後資料（8 路段 × 5 分鐘，約 18 MB）** | `data/processed/segments_5min.csv`（2025-10~12）、`data/processed_2026/segments_5min.csv`（2026-11） | **是** |
+| 原始每日檔（2025 全年約 10 GB） | `data/raw/` | 否，用 `download_tdcs.py` 重新下載 |
+| **清理後資料（8 路段 × 5 分鐘，約 50 MB）** | `data/processed/segments_5min.csv`（2025-01~12）、`data/processed_2026/segments_5min.csv`（2026-11） | **是** |
 
 所以 clone 之後**不用下載原始資料**，直接從 `train_models.py` 或 `experiments.py` 開始即可。
 
@@ -75,7 +75,7 @@ freeway-traffic-prediction/
 指標：MAE、RMSE、R²、WAPE、Bias，車速另外算「塞車預警」（低於 60 km/h）的 Precision / Recall / F1。
 
 ```bash
-python src/experiments.py --segments $SEG                      # 全跑，約 20 分鐘
+python src/experiments.py --segments $SEG                      # 全跑，全年資料約 30 分鐘
 python src/experiments.py --segments $SEG --only compare ablation   # 只跑部分
 ```
 
@@ -130,11 +130,17 @@ python src/init_db.py --segments $SEG
 python app/app.py
 ```
 
-## 目前結果（測試期 2025-12-15 ~ 12-31，預測 30 分鐘後，MAE）
+## 目前結果（2025 全年訓練；測試期 2025-12-15 ~ 12-31，預測 30 分鐘後，MAE）
 
-| 目標 | 基準（維持現值） | Ridge | LightGBM |
-|---|---|---|---|
-| 車速 (km/h) | 5.16 | 4.91 | **3.53** |
-| 車流量 (輛/5分) | 28.99 | 22.46 | **16.70** |
+| 目標 | 基準（維持現值） | Ridge | LightGBM | XGBoost |
+|---|---|---|---|---|
+| 車速 (km/h) | 5.16 | 4.76 | **3.43** | **3.42** |
+| 車流量 (輛/5分) | 28.99 | 21.72 | **16.22** | 16.23 |
 
-完整數字見 `outputs/metrics.csv`、`outputs/metrics_2026-11.csv`。
+- 依驗證期挑選，最佳模型為 XGBoost，與 LightGBM 幾乎相同（`outputs/experiments/1_model_comparison.csv`）。
+- 只用 2025-10~11 訓練時，LightGBM 為車速 3.53、車流 16.70；改用全年後兩者都下降。
+- 跨年度驗證（2026-11，模型未重新訓練）：LightGBM 車速 3.43、車流 16.48，與測試期相當。
+- 學習曲線：車速在訓練約半年（182 天）後持平（3.438 → 3.438）；車流到 334 天仍小幅下降（16.43 → 16.25）。
+- 4 折滾動驗證（4、7、10、12 月）：LightGBM 車速 3.37 ± 0.19、車流 16.65 ± 0.45。
+
+完整數字見 `outputs/metrics.csv`、`outputs/metrics_2026-11.csv`、`outputs/experiments/summary.txt`。
