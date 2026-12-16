@@ -1,7 +1,7 @@
 """
 eval_2026.py -- final validation on 2026-11 (an independent, cross-year test).
 
-The models were trained on 2025-10..11 and NOT retrained. We clean 2026-11 with clean_data.py into
+The models were trained on 2025-01..11 and NOT retrained. We clean 2026-11 with clean_data.py into
 data/processed_2026 (so the 2025 results are not overwritten), load the saved models and evaluate.
 Evaluation starts on 2026-11-08 because the last-week feature needs the previous 7 days.
 """

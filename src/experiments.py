@@ -3,8 +3,8 @@ experiments.py ── 加強版評估（計畫 B）：讓結果「有根據、�
 
 五個實驗，各回答一個問題：
   1. 模型比較  ：8 種方法中誰最好？（用「驗證期」挑，用「測試期」報告，避免偷看考卷）
-  2. 學習曲線  ：資料夠不夠？（訓練資料 2 週 / 1 個月 / 2 個月，誤差是否還在下降）
-  3. 滾動驗證  ：結果是不是運氣好？（時間序列交叉驗證，切 3 次，看平均與波動）
+  2. 學習曲線  ：資料夠不夠？（訓練資料 2 週 ~ 11 個月，誤差是否還在下降）
+  3. 滾動驗證  ：結果是不是運氣好？（時間序列交叉驗證，春夏秋冬各切 1 次，看平均與波動）
   4. 預測距離  ：預測越遠誤差多大？（15 / 30 / 60 分鐘）
   5. 消融實驗  ：每類特徵真的有用嗎？（拿掉一類特徵，看誤差增加多少）
 
@@ -48,6 +48,18 @@ from sklearn.tree import DecisionTreeRegressor
 from features import FEATURE_COLS, build_features
 
 CONGESTION_KMH = 60
+
+# 時間切分（2025 全年資料）：訓練 1/1~11/30、驗證 12/1~12/14、測試 12/15~12/31（測試期與舊版相同，方便比較）
+# 都是「start 含、end 不含」。可用 --data-start / --valid-start / --test-start / --test-end 覆寫。
+SPLIT = {"data_start": "2025-01-01", "valid_start": "2025-12-01", "test_start": "2025-12-15",
+         "test_end": "2026-01-01"}
+# 學習曲線：訓練期都結束在 valid_start，往回取這麼多天（超過資料範圍的會自動略過）
+LEARNING_DAYS = [14, 30, 61, 91, 182, 334]
+# 滾動驗證（擴展視窗）：(驗證開始, 測試開始, 測試結束)；訓練期 = data_start ~ 驗證開始，驗證 7 天
+CV_FOLDS = [("2025-03-25", "2025-04-01", "2025-04-15"),
+            ("2025-06-24", "2025-07-01", "2025-07-15"),
+            ("2025-09-24", "2025-10-01", "2025-10-15"),
+            ("2025-12-09", "2025-12-16", "2026-01-01")]
 TARGETS = ["speed", "traffic"]
 SVR_SAMPLE = 10000  # SVM 訓練時間隨資料量平方成長，只抽 1 萬筆訓練（報告需註明）
 
@@ -91,6 +103,14 @@ def full_metrics(y, p, target: str) -> dict:
 def between(t: pd.Series, start: str, end: str) -> np.ndarray:
     """start 含、end 不含"""
     return np.logical_and(t.ge(pd.Timestamp(start)), t.lt(pd.Timestamp(end))).to_numpy()
+
+
+def main_split(d: pd.DataFrame):
+    """依 SPLIT 切成 (訓練, 驗證, 測試)"""
+    sp = SPLIT
+    return tuple(d[between(d["target_time"], a, b)] for a, b in
+                 [(sp["data_start"], sp["valid_start"]), (sp["valid_start"], sp["test_start"]),
+                  (sp["test_start"], sp["test_end"])])
 
 
 def usable(df: pd.DataFrame, target: str) -> pd.DataFrame:
@@ -165,8 +185,7 @@ def exp_compare(data, order, out, log):
     rows, err_rows = [], []
     for target in TARGETS:
         d = usable(data, target)
-        tr, va, te = (d[between(d["target_time"], a, b)] for a, b in
-                      [("2025-10-01", "2025-12-01"), ("2025-12-01", "2025-12-15"), ("2025-12-15", "2026-01-01")])
+        tr, va, te = main_split(d)
         for name in MODELS:
             (pv, pt), secs = fit_predict(name, tr, va, [va, te], target, FEATURE_COLS, order)
             for split, df, p in [("valid", va, pv), ("test", te, pt)]:
@@ -219,10 +238,12 @@ def exp_learning(data, order, out, log):
     rows = []
     for target in TARGETS:
         d = usable(data, target)
-        va = d[between(d["target_time"], "2025-12-01", "2025-12-15")]
-        te = d[between(d["target_time"], "2025-12-15", "2026-01-01")]
-        for days, start in [(14, "2025-11-16"), (30, "2025-10-31"), (61, "2025-10-01")]:
-            tr = d[between(d["target_time"], start, "2025-12-01")]
+        _, va, te = main_split(d)
+        v0, d0 = pd.Timestamp(SPLIT["valid_start"]), pd.Timestamp(SPLIT["data_start"])
+        max_days = (v0 - d0).days
+        for days in sorted({x for x in LEARNING_DAYS if x < max_days} | {max_days}):
+            start = str((v0 - pd.Timedelta(days=days)).date())
+            tr = d[between(d["target_time"], start, SPLIT["valid_start"])]
             (pt,), _ = fit_predict("lightgbm", tr, va, [te], target, FEATURE_COLS, order)
             rows.append({"target": target, "train_days": days, "train_rows": len(tr),
                          **full_metrics(te[f"{target}_target"], pt, target)})
@@ -233,8 +254,10 @@ def exp_learning(data, order, out, log):
     for ax, t in zip(axes, TARGETS):
         r = res[res["target"] == t]
         ax.plot(r["train_days"], r["MAE"], marker="o")
+        ax.set_xscale("log")
+        ax.set_xticks(r["train_days"], [str(x) for x in r["train_days"]])
         ax.set_title(f"Learning curve ({t})")
-        ax.set_xlabel("Training days")
+        ax.set_xlabel("Training days (log scale)")
         ax.set_ylabel("Test MAE")
     fig.tight_layout()
     fig.savefig(out / "2_learning_curve.png", dpi=130)
@@ -244,14 +267,13 @@ def exp_learning(data, order, out, log):
 
 def exp_cv(data, order, out, log):
     # 擴展視窗：每一折都只用「過去」訓練，預測緊接著的下一段；訓練期最後 7 天當驗證（early stopping）
-    folds = [("2025-11-09", "2025-11-16", "2025-12-01"),
-             ("2025-11-24", "2025-12-01", "2025-12-16"),
-             ("2025-12-09", "2025-12-16", "2026-01-01")]
+    # 只保留完全落在資料範圍內的折
+    folds = [f for f in CV_FOLDS if f[0] > SPLIT["data_start"] and f[2] <= SPLIT["test_end"]]
     rows = []
     for target in TARGETS:
         d = usable(data, target)
         for i, (va_start, te_start, te_end) in enumerate(folds, 1):
-            tr = d[between(d["target_time"], "2025-10-01", va_start)]
+            tr = d[between(d["target_time"], SPLIT["data_start"], va_start)]
             va = d[between(d["target_time"], va_start, te_start)]
             te = d[between(d["target_time"], te_start, te_end)]
             for name in ["baseline_persistence", "lightgbm"]:
@@ -263,7 +285,7 @@ def exp_cv(data, order, out, log):
     res.round(4).to_csv(out / "3_rolling_cv.csv", index=False)
     agg = res.groupby(["target", "model"])["MAE"].agg(["mean", "std"]).round(3)
     agg.to_csv(out / "3_rolling_cv_summary.csv")
-    return [f"{t} {m}: MAE mean {r['mean']:.3f} +/- {r['std']:.3f} over 3 folds" for (t, m), r in agg.iterrows()]
+    return [f"{t} {m}: MAE mean {r['mean']:.3f} +/- {r['std']:.3f} over {len(folds)} folds" for (t, m), r in agg.iterrows()]
 
 
 def exp_horizon(raw, order, out, log):
@@ -272,8 +294,7 @@ def exp_horizon(raw, order, out, log):
         data = build_features(raw, order, horizon=steps)
         for target in TARGETS:
             d = usable(data, target)
-            tr, va, te = (d[between(d["target_time"], a, b)] for a, b in
-                          [("2025-10-01", "2025-12-01"), ("2025-12-01", "2025-12-15"), ("2025-12-15", "2026-01-01")])
+            tr, va, te = main_split(d)
             for name in ["baseline_persistence", "lightgbm"]:
                 (pt,), _ = fit_predict(name, tr, va, [te], target, FEATURE_COLS, order)
                 rows.append({"target": target, "minutes_ahead": steps * 5, "model": name,
@@ -300,8 +321,7 @@ def exp_ablation(data, order, out, log):
     rows = []
     for target in TARGETS:
         d = usable(data, target)
-        tr, va, te = (d[between(d["target_time"], a, b)] for a, b in
-                      [("2025-10-01", "2025-12-01"), ("2025-12-01", "2025-12-15"), ("2025-12-15", "2026-01-01")])
+        tr, va, te = main_split(d)
         for group, drop in [("(none: all features)", [])] + list(GROUPS.items()):
             cols = [c for c in FEATURE_COLS if c not in drop]
             (pt,), _ = fit_predict("lightgbm", tr, va, [te], target, cols, order)
@@ -321,7 +341,13 @@ def main() -> None:
     ap.add_argument("--segments", nargs="+", required=True)
     ap.add_argument("--out", default="outputs/experiments")
     ap.add_argument("--only", nargs="*", default=["compare", "learning", "cv", "horizon", "ablation"])
+    for k, v in SPLIT.items():
+        ap.add_argument("--" + k.replace("_", "-"), default=v, help=f"預設 {v}（不含 end）")
     args = ap.parse_args()
+    for k in SPLIT:
+        SPLIT[k] = getattr(args, k)
+    print(f"split: train {SPLIT['data_start']}~{SPLIT['valid_start']}, valid ~{SPLIT['test_start']}, "
+          f"test ~{SPLIT['test_end']} (end exclusive)")
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
